@@ -1,0 +1,116 @@
+version: "3.8"
+
+# ============================================
+# MinIO S3-Compatible Object Storage
+# AGPL v3 License (be aware of licensing implications)
+# ============================================
+# This is a standalone MinIO deployment.
+# Use this if you want to run MinIO separately from PeerTube.
+# ============================================
+
+services:
+  # ============================================
+  # MinIO Server
+  # ============================================
+  minio:
+    image: minio/minio:latest
+    container_name: minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      # Root credentials
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-peertube_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_TO_A_SECURE_PASSWORD}
+      
+      # CRITICAL: Required for virtual-host style bucket access
+      # PeerTube REQUIRES virtual-host style (bucket.domain.com)
+      MINIO_DOMAIN: ${MINIO_DOMAIN:-s3.corp.local}
+      
+      # External URLs (for generating presigned URLs)
+      MINIO_SERVER_URL: "https://${MINIO_DOMAIN:-s3.corp.local}:${S3_PORT:-9000}"
+      MINIO_BROWSER_REDIRECT_URL: "https://${MINIO_CONSOLE_HOSTNAME:-s3-console.corp.local}:${S3_CONSOLE_PORT:-9001}"
+      
+      # Optional: Enable Prometheus metrics
+      # MINIO_PROMETHEUS_AUTH_TYPE: "public"
+      
+    ports:
+      - "${S3_PORT:-9000}:9000"           # S3 API
+      - "${S3_CONSOLE_PORT:-9001}:9001"   # Web Console
+    volumes:
+      - minio_data:/data
+    networks:
+      - minio_internal
+      - peertube_network  # Shared network with PeerTube
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # ============================================
+  # MinIO Setup Container (creates buckets)
+  # ============================================
+  minio-setup:
+    image: minio/mc:latest
+    container_name: minio_setup
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      echo 'Configuring MinIO...';
+      sleep 5;
+      
+      # Set up MinIO client alias
+      mc alias set myminio http://minio:9000 $${MINIO_ROOT_USER:-peertube_admin} $${MINIO_ROOT_PASSWORD:-CHANGE_ME_TO_A_SECURE_PASSWORD};
+      
+      # Create buckets
+      mc mb myminio/peertube-videos --ignore-existing;
+      mc mb myminio/peertube-playlists --ignore-existing;
+      
+      # Set bucket policies (public read for video playback)
+      mc anonymous set download myminio/peertube-videos;
+      mc anonymous set download myminio/peertube-playlists;
+      
+      # Configure CORS for browser video playback
+      cat > /tmp/cors.json << 'EOF'
+      {
+        \"CORSRules\": [
+          {
+            \"AllowedHeaders\": [\"*\"],
+            \"AllowedMethods\": [\"GET\", \"HEAD\"],
+            \"AllowedOrigins\": [\"*\"],
+            \"ExposeHeaders\": [\"Content-Length\", \"Content-Range\", \"ETag\"]
+          }
+        ]
+      }
+      EOF
+      
+      # Note: mc doesn't support CORS directly, use AWS CLI or API
+      # The Nginx proxy will add CORS headers instead
+      
+      # Create service account for PeerTube (optional, can use root)
+      # mc admin user add myminio peertube_service $${PEERTUBE_S3_SECRET:-peertube_secret_key};
+      # mc admin policy attach myminio readwrite --user peertube_service;
+      
+      # Show bucket info
+      mc ls myminio;
+      mc admin info myminio;
+      
+      echo 'MinIO setup complete!';
+      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-peertube_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_TO_A_SECURE_PASSWORD}
+    networks:
+      - minio_internal
+
+volumes:
+  minio_data:
+    driver: local
+
+networks:
+  minio_internal:
+    driver: bridge
+  peertube_network:
+    external: true  # Shared with PeerTube

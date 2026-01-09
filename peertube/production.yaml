@@ -1,0 +1,243 @@
+# PeerTube Production Configuration
+# Place this file at ./production.yaml next to docker-compose.yml
+
+listen:
+  hostname: '0.0.0.0'
+  port: 9000
+
+webserver:
+  https: true
+  hostname: 'peertube.corp.local'  # Change to your domain
+  port: 8443
+
+trust_proxy:
+  - '127.0.0.1'
+  - 'loopback'
+  - '10.0.0.0/8'
+  - '172.16.0.0/12'
+  - '192.168.0.0/16'
+
+database:
+  hostname: 'postgres'
+  port: 5432
+  name: 'peertube'
+  username: 'peertube'
+  pool:
+    max: 5
+
+redis:
+  hostname: 'redis'
+  port: 6379
+
+# Disable public registration for corporate use
+signup:
+  enabled: false
+  limit: 10
+  minimum_age: 16
+  requires_approval: true
+  requires_email_verification: false
+
+user:
+  history:
+    videos:
+      enabled: true
+  video_quota: 5368709120        # 5GB per user
+  video_quota_daily: 1073741824  # 1GB daily limit
+
+admin:
+  email: 'admin@corp.local'
+
+contact_form:
+  enabled: false
+
+# Transcoding settings
+transcoding:
+  enabled: true
+  threads: 2
+  allow_additional_extensions: true
+  allow_audio_files: true
+  profile: 'default'
+  concurrency: 1
+  resolutions:
+    0p: false    # audio only
+    144p: false
+    240p: false
+    360p: true
+    480p: true
+    720p: true
+    1080p: true
+    1440p: false
+    2160p: false
+  web_videos:
+    enabled: true
+  hls:
+    enabled: true
+
+# Live streaming (optional - for corporate webinars)
+live:
+  enabled: true
+  allow_replay: true
+  max_duration: 28800000  # 8 hours max
+  max_instance_lives: 20
+  max_user_lives: 3
+  transcoding:
+    enabled: true
+    threads: 2
+    profile: 'default'
+    resolutions:
+      360p: true
+      480p: true
+      720p: true
+      1080p: true
+
+# Video import (for migrating existing content)
+import:
+  videos:
+    concurrency: 1
+    http:
+      enabled: true
+    torrent:
+      enabled: false
+  video_channel_synchronization:
+    enabled: false
+
+# Auto-tagging for moderation
+auto_tag_policies:
+  policies:
+    review:
+      - name: 'external-link'
+
+# Search settings
+search:
+  remote_uri:
+    users: false
+    anonymous: false
+  search_index:
+    enabled: false  # Disable for internal corporate use
+
+# Disable federation for internal use
+federation:
+  videos:
+    federate_unlisted: false
+    cleanup_remote_interactions: true
+
+# Instance customization
+instance:
+  name: 'Corporate Video Portal'
+  short_description: 'Internal video platform for training and communications'
+  description: |
+    Welcome to our corporate video platform.
+    Upload and share training videos, company announcements, and educational content.
+  terms: |
+    This platform is for authorized employees only.
+    All content must comply with company policies.
+  code_of_conduct: ''
+  moderation_information: ''
+  administrator: 'IT Department'
+  maintenance_lifetime: null
+  business_model: ''
+  hardware_information: ''
+  languages:
+    - en
+  categories:
+    - 13  # Education
+    - 15  # Science & Technology
+  default_client_route: '/videos/local'
+  is_nsfw: false
+  default_nsfw_policy: 'do_not_list'
+  customizations:
+    javascript: ''
+    css: ''
+
+# ============================================
+# S3/SeaweedFS Object Storage
+# ============================================
+object_storage:
+  enabled: true
+  
+  # SeaweedFS S3 endpoint (internal Docker network)
+  endpoint: 'seaweed_s3:8333'
+  region: 'us-east-1'
+  
+  # Proxy private files through PeerTube (recommended for internal use)
+  proxy:
+    proxify_private_files: true
+  
+  # Credentials (set via environment variables)
+  credentials:
+    access_key_id: ''      # Set via PEERTUBE_OBJECT_STORAGE_CREDENTIALS_ACCESS_KEY_ID
+    secret_access_key: ''  # Set via PEERTUBE_OBJECT_STORAGE_CREDENTIALS_SECRET_ACCESS_KEY
+  
+  # Max upload part size
+  max_upload_part: 2GB
+  
+  # Web Videos (mp4 files)
+  videos:
+    bucket_name: 'peertube-videos'
+    prefix: 'videos/'
+    base_url: ''  # Set via PEERTUBE_OBJECT_STORAGE_VIDEOS_BASE_URL
+  
+  # HLS Streaming Playlists
+  streaming_playlists:
+    bucket_name: 'peertube-playlists'
+    prefix: ''
+    base_url: ''  # Set via PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_BASE_URL
+  
+  # User exports
+  user_exports:
+    bucket_name: 'peertube-videos'
+    prefix: 'user-exports/'
+  
+  # Original video files (if keeping originals)
+  original_video_files:
+    bucket_name: 'peertube-videos'
+    prefix: 'original-video-files/'
+
+# Security
+security:
+  frameguard:
+    enabled: true
+  powered_by_header:
+    enabled: false
+
+# Theme
+theme:
+  default: 'default'
+
+# Plugins directory
+plugins:
+  index:
+    enabled: true
+    check_latest_versions_interval: '12 hours'
+    url: 'https://packages.joinpeertube.org'
+
+# Cache settings
+cache:
+  previews:
+    size: 500
+  captions:
+    size: 500
+  torrents:
+    size: 500
+  storyboards:
+    size: 500
+
+# Log settings
+log:
+  level: 'info'
+  rotation:
+    enabled: true
+    max_file_size: 12MB
+    max_files: 20
+  anonymize_ip: false
+  accept_client_log: false
+
+# Trending algorithm
+trending:
+  videos:
+    algorithms:
+      enabled:
+        - 'hot'
+        - 'most-viewed'
+        - 'most-liked'
+      default: 'hot'

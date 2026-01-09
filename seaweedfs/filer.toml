@@ -1,0 +1,81 @@
+# SeaweedFS Filer Configuration
+# This file configures metadata storage for the filer
+
+# ============================================
+# Filer Store - Metadata Backend
+# ============================================
+# Options: leveldb2, leveldb3, rocksdb, sqlite, mysql, postgres, redis, etc.
+# For production, consider using an external database
+
+[leveldb2]
+# Default embedded database - good for single-node deployments
+enabled = true
+dir = "/data/filer/leveldb2"
+
+# ============================================
+# Alternative: SQLite (simpler, file-based)
+# ============================================
+# [sqlite]
+# enabled = true
+# dbFile = "/data/filer/filer.db"
+
+# ============================================
+# Alternative: PostgreSQL (recommended for production)
+# ============================================
+# [postgres2]
+# enabled = true
+# createTable = """
+#   CREATE TABLE IF NOT EXISTS "%s" (
+#     dirhash   BIGINT,
+#     name      VARCHAR(65535),
+#     directory VARCHAR(65535),
+#     meta      bytea,
+#     PRIMARY KEY (dirhash, name)
+#   );
+# """
+# hostname = "postgres"
+# port = 5432
+# username = "seaweedfs"
+# password = "seaweedfs_password"
+# database = "seaweedfs"
+# schema = ""
+# sslmode = "disable"
+# connection_max_idle = 5
+# connection_max_open = 10
+# connection_max_lifetime_seconds = 600
+
+# ============================================
+# Alternative: Redis (for distributed setups)
+# ============================================
+# [redis3]
+# enabled = true
+# address = "redis:6379"
+# password = ""
+# database = 0
+
+# ============================================
+# Notification Settings
+# ============================================
+[notification.log]
+enabled = false
+
+# Webhook notifications (optional)
+# [notification.http]
+# enabled = true
+# endpoint = "http://your-webhook-endpoint/notify"
+
+# ============================================
+# Filer Options
+# ============================================
+[filer.options]
+# Enable directory listing
+recursive_delete = true
+# Max number of files in a directory listing
+max_files_per_dir = 100000
+
+# ============================================
+# S3 Bucket Defaults
+# ============================================
+[s3_buckets.default]
+# Default replication for new buckets
+replication = "000"

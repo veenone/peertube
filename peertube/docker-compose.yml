@@ -1,0 +1,137 @@
+version: "3.8"
+
+services:
+  peertube:
+    image: chocobozzz/peertube:production-bookworm
+    container_name: peertube
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    expose:
+      - "9000"
+    environment:
+      # Database
+      PEERTUBE_DB_USERNAME: peertube
+      PEERTUBE_DB_PASSWORD: ${PEERTUBE_DB_PASSWORD:-changeme_db_password}
+      PEERTUBE_DB_HOSTNAME: postgres
+      PEERTUBE_DB_SSL: "false"
+      
+      # Redis
+      PEERTUBE_REDIS_HOSTNAME: redis
+      
+      # Web server
+      PEERTUBE_WEBSERVER_HOSTNAME: ${PEERTUBE_HOSTNAME:-peertube.corp.local}
+      PEERTUBE_WEBSERVER_PORT: 8443
+      PEERTUBE_WEBSERVER_HTTPS: "true"
+      
+      # Trust proxy
+      PEERTUBE_TRUST_PROXY:
+        - "127.0.0.1"
+        - "loopback"
+        - "10.0.0.0/8"
+        - "172.16.0.0/12"
+        - "192.168.0.0/16"
+      
+      # Admin
+      PEERTUBE_ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@corp.local}
+      
+      # Secret
+      PEERTUBE_SECRET: ${PEERTUBE_SECRET:-generate_a_random_secret_here}
+      
+      # SMTP (optional)
+      PEERTUBE_SMTP_HOSTNAME: ${SMTP_HOST:-smtp.corp.local}
+      PEERTUBE_SMTP_PORT: ${SMTP_PORT:-587}
+      PEERTUBE_SMTP_FROM: ${SMTP_FROM:-peertube@corp.local}
+      PEERTUBE_SMTP_TLS: "true"
+      
+      # Disable public registration
+      PEERTUBE_SIGNUP_ENABLED: "false"
+      
+      # ============================================
+      # S3/SeaweedFS Object Storage Configuration
+      # ============================================
+      PEERTUBE_OBJECT_STORAGE_ENABLED: "true"
+      PEERTUBE_OBJECT_STORAGE_ENDPOINT: "seaweed_s3:8333"
+      PEERTUBE_OBJECT_STORAGE_REGION: "us-east-1"
+      PEERTUBE_OBJECT_STORAGE_UPLOAD_ACL_PUBLIC: "public-read"
+      PEERTUBE_OBJECT_STORAGE_UPLOAD_ACL_PRIVATE: "private"
+      PEERTUBE_OBJECT_STORAGE_PROXY_PRIVATE_FILES: "true"
+      
+      # Credentials (must match seaweedfs/s3.json)
+      PEERTUBE_OBJECT_STORAGE_CREDENTIALS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-peertube_access_key}
+      PEERTUBE_OBJECT_STORAGE_CREDENTIALS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-CHANGE_ME_TO_A_SECURE_SECRET_KEY_FOR_PEERTUBE}
+      
+      # Bucket configuration - Videos
+      PEERTUBE_OBJECT_STORAGE_VIDEOS_BUCKET_NAME: "peertube-videos"
+      PEERTUBE_OBJECT_STORAGE_VIDEOS_PREFIX: "videos/"
+      PEERTUBE_OBJECT_STORAGE_VIDEOS_BASE_URL: "https://${S3_HOSTNAME:-s3.corp.local}:${S3_PORT:-8333}/peertube-videos"
+      
+      # Bucket configuration - Streaming playlists (HLS)
+      PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_BUCKET_NAME: "peertube-playlists"
+      PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_PREFIX: ""
+      PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_BASE_URL: "https://${S3_HOSTNAME:-s3.corp.local}:${S3_PORT:-8333}/peertube-playlists"
+      
+    volumes:
+      - peertube_data:/data
+      - peertube_config:/config
+      - ./production.yaml:/config/production.yaml:ro
+    networks:
+      - peertube_internal
+      - peertube_network  # Connect to SeaweedFS network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/api/v1/config"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: peertube_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: peertube
+      POSTGRES_PASSWORD: ${PEERTUBE_DB_PASSWORD:-changeme_db_password}
+      POSTGRES_DB: peertube
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peertube"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: peertube_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  peertube_data:
+    driver: local
+  peertube_config:
+    driver: local
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  peertube_internal:
+    driver: bridge
+  peertube_network:
+    external: true  # Shared with SeaweedFS

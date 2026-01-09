@@ -1,0 +1,273 @@
+version: "3.8"
+
+# ============================================
+# PeerTube with SeaweedFS S3 Object Storage
+# Apache 2.0 License
+# ============================================
+
+services:
+  # ============================================
+  # PeerTube Application
+  # ============================================
+  peertube:
+    image: chocobozzz/peertube:production-bookworm
+    container_name: peertube
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweed-s3:
+        condition: service_healthy
+    expose:
+      - "9000"
+    environment:
+      # Database
+      PEERTUBE_DB_USERNAME: peertube
+      PEERTUBE_DB_PASSWORD: ${PEERTUBE_DB_PASSWORD:-changeme_db_password}
+      PEERTUBE_DB_HOSTNAME: postgres
+      PEERTUBE_DB_SSL: "false"
+      
+      # Redis
+      PEERTUBE_REDIS_HOSTNAME: redis
+      
+      # Web server
+      PEERTUBE_WEBSERVER_HOSTNAME: ${PEERTUBE_HOSTNAME:-peertube.corp.local}
+      PEERTUBE_WEBSERVER_PORT: ${PEERTUBE_PORT:-8443}
+      PEERTUBE_WEBSERVER_HTTPS: "true"
+      
+      # Trust proxy (Nginx)
+      PEERTUBE_TRUST_PROXY:
+        - "127.0.0.1"
+        - "loopback"
+        - "10.0.0.0/8"
+        - "172.16.0.0/12"
+        - "192.168.0.0/16"
+      
+      # Admin
+      PEERTUBE_ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@corp.local}
+      
+      # Secret
+      PEERTUBE_SECRET: ${PEERTUBE_SECRET:-generate_a_random_secret_here}
+      
+      # SMTP (optional)
+      PEERTUBE_SMTP_HOSTNAME: ${SMTP_HOST:-smtp.corp.local}
+      PEERTUBE_SMTP_PORT: ${SMTP_PORT:-587}
+      PEERTUBE_SMTP_FROM: ${SMTP_FROM:-peertube@corp.local}
+      PEERTUBE_SMTP_TLS: "true"
+      
+      # Disable public registration
+      PEERTUBE_SIGNUP_ENABLED: "false"
+      
+    volumes:
+      - peertube_data:/data
+      - peertube_config:/config
+      - ./production.yaml:/config/production.yaml:ro
+    networks:
+      - peertube_internal
+      - outline_internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/api/v1/config"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # PostgreSQL Database
+  # ============================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: peertube_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: peertube
+      POSTGRES_PASSWORD: ${PEERTUBE_DB_PASSWORD:-changeme_db_password}
+      POSTGRES_DB: peertube
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peertube"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Redis Cache
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: peertube_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # SeaweedFS Master Server
+  # ============================================
+  seaweed-master:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweed_master
+    restart: unless-stopped
+    command: >
+      master
+      -ip=seaweed-master
+      -ip.bind=0.0.0.0
+      -port=9333
+      -mdir=/data/master
+      -volumeSizeLimitMB=${VOLUME_SIZE_LIMIT_MB:-30000}
+      -defaultReplication=${DEFAULT_REPLICATION:-000}
+    volumes:
+      - seaweed_master_data:/data/master
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9333/cluster/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # SeaweedFS Volume Server
+  # ============================================
+  seaweed-volume:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweed_volume
+    restart: unless-stopped
+    command: >
+      volume
+      -ip=seaweed-volume
+      -ip.bind=0.0.0.0
+      -port=8080
+      -mserver=seaweed-master:9333
+      -dir=/data/volume
+      -max=0
+      -dataCenter=${DATA_CENTER:-dc1}
+      -rack=${RACK:-rack1}
+      -compactionMBps=40
+      -minFreeSpace=5%
+    volumes:
+      - seaweed_volume_data:/data/volume
+    depends_on:
+      seaweed-master:
+        condition: service_healthy
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # SeaweedFS Filer Server
+  # ============================================
+  seaweed-filer:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweed_filer
+    restart: unless-stopped
+    command: >
+      filer
+      -ip=seaweed-filer
+      -ip.bind=0.0.0.0
+      -port=8888
+      -master=seaweed-master:9333
+      -defaultReplicaPlacement=${DEFAULT_REPLICATION:-000}
+    volumes:
+      - seaweed_filer_data:/data/filer
+      - ./filer.toml:/etc/seaweedfs/filer.toml:ro
+    depends_on:
+      seaweed-master:
+        condition: service_healthy
+      seaweed-volume:
+        condition: service_healthy
+    networks:
+      - peertube_internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8888/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # SeaweedFS S3 Gateway
+  # ============================================
+  seaweed-s3:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweed_s3
+    restart: unless-stopped
+    command: >
+      s3
+      -ip.bind=0.0.0.0
+      -port=8333
+      -filer=seaweed-filer:8888
+      -config=/etc/seaweedfs/s3.json
+    expose:
+      - "8333"
+    volumes:
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
+    depends_on:
+      seaweed-filer:
+        condition: service_healthy
+    networks:
+      - peertube_internal
+      - outline_internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8333/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # SeaweedFS Bucket Initialization
+  # ============================================
+  seaweed-init:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweed_init
+    depends_on:
+      seaweed-s3:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      echo 'Waiting for S3 to be ready...';
+      sleep 10;
+      echo 'Creating PeerTube bucket...';
+      /usr/bin/weed shell -master=seaweed-master:9333 <<EOF
+      s3.bucket.create -name peertube-videos
+      EOF
+      echo 'Buckets created successfully!';
+      "
+    networks:
+      - peertube_internal
+
+volumes:
+  peertube_data:
+    driver: local
+  peertube_config:
+    driver: local
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  seaweed_master_data:
+    driver: local
+  seaweed_volume_data:
+    driver: local
+  seaweed_filer_data:
+    driver: local
+
+networks:
+  peertube_internal:
+    driver: bridge
+  outline_internal:
+    external: true

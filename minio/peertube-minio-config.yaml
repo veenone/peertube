@@ -1,0 +1,74 @@
+# ============================================
+# PeerTube Object Storage Configuration for MinIO
+# Add/replace this section in your PeerTube's production.yaml
+# ============================================
+
+# IMPORTANT: PeerTube requires virtual-host style S3 access
+# MinIO must have MINIO_DOMAIN set, and you need DNS entries for:
+#   - s3.corp.local
+#   - peertube-videos.s3.corp.local (or wildcard *.s3.corp.local)
+
+object_storage:
+  enabled: true
+  
+  # MinIO S3 endpoint
+  # Use internal Docker hostname if on same network
+  endpoint: 'minio:9000'  # Internal Docker network
+  # endpoint: 's3.corp.local:9000'  # External access
+  
+  # Region (required but MinIO ignores it)
+  region: 'us-east-1'
+  
+  # Proxy private files through PeerTube
+  proxy:
+    proxify_private_files: true
+  
+  # Credentials - must match MinIO root or service account
+  credentials:
+    access_key_id: 'peertube_admin'
+    secret_access_key: 'CHANGE_ME_TO_A_SECURE_PASSWORD_HERE'
+  
+  # Max upload part size (for multipart uploads)
+  max_upload_part: 2GB
+  
+  # Web Videos (mp4 files)
+  videos:
+    bucket_name: 'peertube-videos'
+    prefix: 'videos/'
+    # External URL for video playback (browser accessible)
+    # MUST use virtual-host style: https://bucket.domain/path
+    base_url: 'https://peertube-videos.s3.corp.local:9000'
+  
+  # HLS Streaming Playlists
+  streaming_playlists:
+    bucket_name: 'peertube-playlists'
+    prefix: ''
+    base_url: 'https://peertube-playlists.s3.corp.local:9000'
+  
+  # User exports
+  user_exports:
+    bucket_name: 'peertube-videos'
+    prefix: 'user-exports/'
+  
+  # Original video files (if keeping originals)
+  original_video_files:
+    bucket_name: 'peertube-videos'
+    prefix: 'originals/'
+
+# ============================================
+# Environment Variables Alternative
+# Add to PeerTube's docker-compose environment section
+# ============================================
+#
+# PEERTUBE_OBJECT_STORAGE_ENABLED: "true"
+# PEERTUBE_OBJECT_STORAGE_ENDPOINT: "minio:9000"
+# PEERTUBE_OBJECT_STORAGE_REGION: "us-east-1"
+# PEERTUBE_OBJECT_STORAGE_PROXY_PRIVATE_FILES: "true"
+# PEERTUBE_OBJECT_STORAGE_CREDENTIALS_ACCESS_KEY_ID: "peertube_admin"
+# PEERTUBE_OBJECT_STORAGE_CREDENTIALS_SECRET_ACCESS_KEY: "your_secret"
+# PEERTUBE_OBJECT_STORAGE_VIDEOS_BUCKET_NAME: "peertube-videos"
+# PEERTUBE_OBJECT_STORAGE_VIDEOS_PREFIX: "videos/"
+# PEERTUBE_OBJECT_STORAGE_VIDEOS_BASE_URL: "https://peertube-videos.s3.corp.local:9000"
+# PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_BUCKET_NAME: "peertube-playlists"
+# PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_PREFIX: ""
+# PEERTUBE_OBJECT_STORAGE_STREAMING_PLAYLISTS_BASE_URL: "https://peertube-playlists.s3.corp.local:9000"
